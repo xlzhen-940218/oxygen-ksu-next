@@ -93,7 +93,7 @@ fi
 # Build dependencies. Debian/Ubuntu is handled automatically; other distros
 # get a clear message instead of failing later at a cryptic compiler error.
 need_deps=0
-for tool in make gcc flex bison bc python3 curl tar gzip xz; do
+for tool in make gcc flex bison bc patch python3 curl tar gzip xz; do
     command -v "$tool" >/dev/null 2>&1 || need_deps=1
 done
 for header in /usr/include/openssl/ssl.h /usr/include/libelf.h; do
@@ -104,7 +104,7 @@ command -v aarch64-linux-gnu-elfedit >/dev/null 2>&1 || need_deps=1
 if [ "$need_deps" = "1" ]; then
     if [ "${SKIP_DEPS:-0}" = "1" ]; then
         echo "ERROR: missing build dependencies, and SKIP_DEPS=1." >&2
-        echo "Install: build-essential flex bison libssl-dev libelf-dev libncurses-dev" >&2
+        echo "Install: build-essential flex bison patch libssl-dev libelf-dev libncurses-dev" >&2
         echo "         bc cpio rsync python3 curl xz-utils binutils-aarch64-linux-gnu ca-certificates" >&2
         exit 1
     fi
@@ -114,11 +114,11 @@ if [ "$need_deps" = "1" ]; then
         echo "[deps] installing Debian/Ubuntu build packages (apt-get; may ask for sudo)..."
         "${SUDO[@]}" apt-get update
         "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential flex bison libssl-dev libelf-dev libncurses-dev bc cpio rsync \
+            build-essential flex bison patch libssl-dev libelf-dev libncurses-dev bc cpio rsync \
             python3 curl xz-utils binutils-aarch64-linux-gnu ca-certificates
     else
         echo "ERROR: this distro has no apt-get. Install these packages manually and re-run:" >&2
-        echo "  make gcc flex bison bc python3 curl tar gzip xz" >&2
+        echo "  make gcc flex bison bc patch python3 curl tar gzip xz" >&2
         echo "  openssl headers (openssl-devel/libssl-dev) and libelf headers (elfutils-libelf-devel/libelf-dev)" >&2
         echo "  ncurses headers, cpio, rsync, binutils-aarch64-linux-gnu (for aarch64-linux-gnu-elfedit)" >&2
         echo "Or run inside Ubuntu 24.04 WSL2." >&2
@@ -233,6 +233,17 @@ fi
 
 echo "[patch] applying manual hooks to the kernel source..."
 python3 "$ROOT/scripts/patch_kernel.py" "$KROOT"
+
+echo "[patch] applying oxygen kernel fix patches (msm_vidc_3x)..."
+for patch_file in "$ROOT/patches/kernel/"*.patch; do
+    [ -f "$patch_file" ] || { echo "ERROR: no kernel fix patches found." >&2; exit 1; }
+    echo "  - $(basename "$patch_file")"
+    if ! patch -p1 --batch -d "$KROOT" < "$patch_file" > "$BUILD_DIR/$(basename "$patch_file").log" 2>&1; then
+        echo "ERROR: failed to apply kernel fix patch: $patch_file" >&2
+        tail -n 60 "$BUILD_DIR/$(basename "$patch_file").log"
+        exit 1
+    fi
+done
 
 cp "$ROOT/config/oxygen_ksu.config" "$OUT_DIR/.config"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1

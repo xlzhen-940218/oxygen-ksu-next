@@ -6,6 +6,8 @@
 
 在 Linux x86_64 或 WSL2（x86_64）里执行 `bash build.sh`，脚本会自动准备依赖、下载固定版本的源码和工具链、把 KernelSU-Next v3.4.2 legacy（UAPI 7）以内核内置 + manual hook 的方式编译进去，最终输出可直接 `fastboot flash boot` 的镜像。
 
+> **2026-12-29 更新**：仓库已加入 `msm_vidc_3x` 修复补丁（`patches/kernel/`，修复并发打开 `/dev/video*` 时的 debugfs Oops/panic 并补齐 `device_caps`），`build.sh` 会自动应用。按同步要求**未在本仓库重新编译**；现有 `dist/` 镜像和此前发布的 Release 均不含该修复，需要重新运行 `bash build.sh` 或 push 触发 Actions 才会生成带修复的镜像。
+
 仓库里的 `.cache/`、`build/`、`dist/` 都是构建产物，不提交到 Git。
 
 ![KernelSU-Next 在设备上工作](docs/ksu-working.png)
@@ -102,10 +104,13 @@ SKIP_DEPS=1 ./build.sh   # 不自动 apt-get 安装依赖
    - `kernel/reboot.c`：`ksu_handle_sys_reboot`
    - `drivers/input/input.c`：`ksu_handle_input_handle_event`
    - `drivers/Kconfig`、`drivers/Makefile`：接入 `drivers/kernelsu`
-4. 使用 `config/oxygen_ksu.config` 作为 `.config`。这份配置取自**原机内核内嵌配置**（`/proc/config.gz`），与原厂逐项一致，仅多出 KernelSU 的 8 行选项。
-5. 先执行 `make security/selinux/` 生成 `flask.h`/`av_permissions.h`，再执行 `make drivers/kernelsu/` 触发 KernelSU Kbuild 对 `fs/namespace.c`、`fs/internal.h`、`include/linux/seccomp.h`、SELinux hooks/头文件的自动 backport，并编译 KSU 驱动；随后一次性编译 `Image.gz-dtb`。
-6. 校验 `System.map` 中存在 `kernelsu_init`、`ksu_handle_sys_reboot`、`ksu_handle_newfstat_ret`，且内核字符串包含 `welcome to KernelSU version 33355`。
-7. 用纯 Python 的 `scripts/repack_boot.py` 把新内核放进 `base/boot_original_20261223.img`：只替换 kernel 区，保留原 ramdisk、cmdline、加载地址、OS 版本/补丁级别、页大小等 boot header 字段，并按 AOSP `mkbootimg` 算法重算 image id。**不需要 magiskboot/mkbootimg 二进制**，x86_64/arm64 Linux 主机都能运行打包脚本。
+4. 应用 `patches/kernel/` 中的两枚 `msm_vidc_3x` 修复补丁（来自上游 PR #2）：
+   - `0001-msm-vidc_3x-Set-device_caps-on-the-video-nodes.patch`：为解码/编码节点补上 `device_caps`；
+   - `0002-msm-vidc_3x-Fix-Oops-when-two-sessions-are-open.patch`：用原子递增计数器命名 debugfs 实例，并用 `IS_ERR_OR_NULL()` 检查返回值。
+5. 使用 `config/oxygen_ksu.config` 作为 `.config`。这份配置取自**原机内核内嵌配置**（`/proc/config.gz`），与原厂逐项一致，仅多出 KernelSU 的 8 行选项。
+6. 先执行 `make security/selinux/` 生成 `flask.h`/`av_permissions.h`，再执行 `make drivers/kernelsu/` 触发 KernelSU Kbuild 对 `fs/namespace.c`、`fs/internal.h`、`include/linux/seccomp.h`、SELinux hooks/头文件的自动 backport，并编译 KSU 驱动；随后一次性编译 `Image.gz-dtb`。
+7. 校验 `System.map` 中存在 `kernelsu_init`、`ksu_handle_sys_reboot`、`ksu_handle_newfstat_ret`，且内核字符串包含 `welcome to KernelSU version 33355`。
+8. 用纯 Python 的 `scripts/repack_boot.py` 把新内核放进 `base/boot_original_20261223.img`：只替换 kernel 区，保留原 ramdisk、cmdline、加载地址、OS 版本/补丁级别、页大小等 boot header 字段，并按 AOSP `mkbootimg` 算法重算 image id。**不需要 magiskboot/mkbootimg 二进制**，x86_64/arm64 Linux 主机都能运行打包脚本。
 
 ## 刷入设备
 
@@ -176,6 +181,7 @@ Workflow 会清理 runner 上未使用的 SDK 以腾出磁盘，并缓存 `.cach
 
 - **适用范围**：仅针对 Xiaomi Mi Max 2 (`oxygen`) 的 LineageOS `24.0-20261223-UNOFFICIAL-oxygen`（内核 `5.4.302-qgki`，Android 17）。其他 ROM/内核版本的 ramdisk、配置、boot header 可能不同，不能直接套用。
 - **配置一致性**：`config/oxygen_ksu.config` 与设备原机 `/proc/config.gz` 对比，除 KernelSU 相关 8 行外没有任何差异（`INPUT_KEYBOARD=y`、`KEYBOARD_GPIO=y` 等按键选项均与原厂一致；LTO/CFI/模块签名等也一致）。
+- **msm_vidc 修复**：本仓库与 `oxygen-ksu-droidspaces` 使用同一份内核源码。`msm_vidc_3x` 在 5.4 上并发打开两个 `/dev/video*` 会话时，会因 debugfs 实例名 `inst_%pK` 对无 `CAP_SYSLOG` 的进程输出全 0 而重名，`debugfs_create_dir()` 返回 `ERR_PTR(-EEXIST)` 并被驱动错误解引用，导致 `Kernel panic - not syncing: Fatal exception` 后看门狗重启。补丁来自 [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2)，见 `patches/kernel/README.md`。该修复已在 `oxygen-ksu-droidspaces` 仓库完整编译并真机验证（DroidSpaces 容器可正常启动）；本仓库仅同步补丁，未重新编译，现有 `dist/` 与旧 Release 不含修复。
 - **内核模块/vermagic**：本内核只内置 KSU 驱动并生成 `Image.gz-dtb`，不编译外部 `.ko`；该 ROM 的原厂配置本身也把必要驱动编进内核（运行中 `/proc/modules` 为空）。如果之后加载其他版本编译的第三方 `.ko`，由于 `uname -r` 后缀与原厂不同，可能出现 vermagic 不匹配；这不影响本仓库目标。
 - **安全补丁/版本**：内核源码 pin 在维护者仓库 `lineage-24.0` 分支提交 `9fa2452...`，内核版本 5.4.302；基础 boot 镜像来自 2026-12-23 ROM 包、原机内核 banner 为 `5.4.302-qgki-10022-g6d83f53e23dc`。KernelSU-Next legacy 的 manual hook 是基于该内核源码状态适配的。
 - **管理器更新**：不要覆盖安装官方稳定版 v3.4.2（33355）管理器，否则会重新出现 UAPI 5 < 7 的警告。若要更新管理器，请确认新版本的 Kernel/Manager UAPI 都是 7（或对应调整内核）。
@@ -199,6 +205,11 @@ Workflow 会清理 runner 上未使用的 SDK 以腾出磁盘，并缓存 `.cach
 │   └── ksu-working.png              # 实机管理器截图
 ├── manager/
 │   └── KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk
+├── patches/
+│   └── kernel/
+│       ├── 0001-msm-vidc_3x-Set-device_caps-on-the-video-nodes.patch
+│       ├── 0002-msm-vidc_3x-Fix-Oops-when-two-sessions-are-open.patch
+│       └── README.md
 ├── scripts/
 │   ├── download_range.py            # 并行/回退下载 + SHA256 校验
 │   ├── patch_kernel.py              # kernel manual hooks + Kconfig/Makefile
@@ -227,6 +238,7 @@ dist/boot_ksunext_v3.4.2_oxygen.img # 最终 boot 镜像
 - 第三方组件保持各自许可证，Apache-2.0 不覆盖它们；详见 [NOTICE.md](NOTICE.md)。
 - 内核源码：[`halibw/android_kernel_xiaomi_oxygen`](https://github.com/halibw/android_kernel_xiaomi_oxygen)（GPL-2.0，构建时从 GitHub 下载，不在本仓库内重分发源码树）。
 - [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next)（GPL-3.0）：`third_party/kernelsu-next` 内核驱动及 `manager/` 下的 dev 管理器 APK 均来自其官方仓库/CI，见各目录 README 与 LICENSE。
+- [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2)：msm_vidc_3x `device_caps` 与 debugfs Oops 修复补丁（作者 Rage911）。
 - AOSP clang r596125 预编译工具链来自 [Android Open Source Project](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/) 的镜像归档。
 - 原始 boot 镜像来自 LineageOS `24.0-20261223-UNOFFICIAL-oxygen` ROM 包（供保留本机 ramdisk 与 boot header 使用；如你介意再分发 ROM 组件，可用自己的同版本 `boot.img` 替换并通过 `ALLOW_ANY_BASE=1 BASE_BOOT=...` 构建）。
 - 本仓库内的脚本和构建配置为配套工作流整理；第三方组件的许可以各自 LICENSE 为准，详见 [NOTICE.md](NOTICE.md)。

@@ -142,3 +142,35 @@ adb reboot bootloader
 fastboot flash boot base/boot_original_20261223.img
 fastboot reboot
 ```
+
+## 4. msm_vidc_3x 修复补丁同步（2026-12-29 晚，未重新编译）
+
+`oxygen-ksu-droidspaces` 仓库在使用同一份内核源码（`9fa2452`，`lineage-24.0`）
+构建的镜像上复现并修复了 DroidSpaces 启动容器时设备自动重启的问题：
+`msm_vidc_3x` 的 debugfs 实例名使用 `inst_%pK`，在没有 `CAP_SYSLOG` 的进程里
+全部为 `inst_0000000000000000`，第二个并发会话得到 `ERR_PTR(-EEXIST)` 并被
+解引用，触发 `Kernel panic - not syncing: Fatal exception` 后看门狗重启。
+
+已按相同内容同步到本仓库：
+
+- 新增 `patches/kernel/0001-msm-vidc_3x-Set-device_caps-on-the-video-nodes.patch`
+  与 `patches/kernel/0002-msm-vidc_3x-Fix-Oops-when-two-sessions-are-open.patch`
+  （来自 [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2)）；
+- `build.sh` 在 manual hooks 之后、生成 `.config` 之前自动用 `patch -p1` 应用这
+  两枚补丁，并将 `patch` 加入依赖检查与自动安装列表。
+
+用本仓库此前构建留下的原始内核树（`/root/oxygen-ksu-fresh3/repo/build/kernel`）
+做了 `patch --dry-run`，两枚补丁均干净应用；该树中补丁前
+`msm_vidc_debug.c` 第 437 行为 `snprintf(..., "inst_%pK", inst)`，
+`msm_v4l2_vidc.c` 中 `device_caps` 出现 0 次，与 `oxygen-ksu-droidspaces`
+修复前一致。
+
+按本次要求**没有在 `oxygen-ksu-next` 重新编译**：
+
+- 本仓库现有的 `dist/boot_ksunext_v3.4.2_oxygen.img`（SHA-256 `4a666791…`）以及
+  GitHub Release `oxygen-build-1-9c67a4e` 是在同步补丁之前构建的，**不包含**这两枚
+  修复补丁，仍存在该 panic；需要重新运行 `bash build.sh` 或 push 新提交触发
+  Actions 才能得到带修复的镜像。
+- 修复后的镜像、构建记录和真机验证（DroidSpaces 容器启动成功、并发打开
+  `/dev/video*` 不再 panic）见 `oxygen-ksu-droidspaces` 仓库的
+  `docs/VERIFICATION.md`。

@@ -1,0 +1,49 @@
+From 64ce1774e6742d1186959611c513d79a2bddbba3 Mon Sep 17 00:00:00 2001
+From: Rage911 <46309356+Rage911@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 20:08:11 +0200
+Subject: [PATCH] msm: vidc_3x: Set device_caps on the video nodes
+
+On 5.4, determine_valid_ioctls() only treats a video node as a video
+device when vdev->device_caps contains a video capability. msm_vidc_3x
+never set it, so the V4L2 core rejected VIDIOC_ENUM_FMT, VIDIOC_S_FMT
+and the buffer ioctls with -ENOTTY. Every OMX.qcom component then
+failed to initialise and playback fell back to software codecs.
+
+Set the M2M multiplanar capabilities on the decoder and encoder nodes.
+This also makes the CONFIG_ARCH_MSM8953 exception around the
+device_caps check in __video_register_device() unnecessary.
+
+Tested on Xiaomi Mi Max 2 (oxygen) with lineage-23.2-20261209: 14
+OMX.qcom codecs register, YouTube 1080p60 plays through
+OMX.qcom.video.decoder.avc and screenrecord uses
+OMX.qcom.video.encoder.avc.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c b/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
+index bf2165ef7a367..eaef94e51b6a2 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
+@@ -541,6 +541,9 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
+ 	core->vdev[MSM_VIDC_DECODER].vdev.fops = &msm_v4l2_vidc_fops;
+ 	core->vdev[MSM_VIDC_DECODER].vdev.ioctl_ops = &msm_v4l2_ioctl_ops;
+ 	core->vdev[MSM_VIDC_DECODER].vdev.vfl_dir = VFL_DIR_M2M;
++	core->vdev[MSM_VIDC_DECODER].vdev.device_caps =
++		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE |
++		V4L2_CAP_STREAMING;
+ 	core->vdev[MSM_VIDC_DECODER].type = MSM_VIDC_DECODER;
+ 	core->vdev[MSM_VIDC_DECODER].vdev.v4l2_dev = &core->v4l2_dev;
+ 	rc = video_register_device(&core->vdev[MSM_VIDC_DECODER].vdev,
+@@ -565,6 +568,9 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
+ 	core->vdev[MSM_VIDC_ENCODER].vdev.fops = &msm_v4l2_vidc_fops;
+ 	core->vdev[MSM_VIDC_ENCODER].vdev.ioctl_ops = &msm_v4l2_ioctl_ops;
+ 	core->vdev[MSM_VIDC_ENCODER].vdev.vfl_dir = VFL_DIR_M2M;
++	core->vdev[MSM_VIDC_ENCODER].vdev.device_caps =
++		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE |
++		V4L2_CAP_STREAMING;
+ 	core->vdev[MSM_VIDC_ENCODER].type = MSM_VIDC_ENCODER;
+ 	core->vdev[MSM_VIDC_ENCODER].vdev.v4l2_dev = &core->v4l2_dev;
+ 	rc = video_register_device(&core->vdev[MSM_VIDC_ENCODER].vdev,
