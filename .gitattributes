@@ -1,0 +1,14 @@
+# Keep source/scripts LF-only even when checked out on Windows, so the build
+# can be run directly from a Windows checkout inside WSL.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.config text eol=lf
+
+# Binary assets must never be line-ending converted.
+*.img binary
+*.apk binary
+*.png binary
