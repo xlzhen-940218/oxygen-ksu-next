@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Integrate KernelSU-Next (manual hooks) into the oxygen 5.4 kernel tree."""
 import sys
 from pathlib import Path

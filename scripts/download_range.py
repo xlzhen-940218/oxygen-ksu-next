@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Download a large file with parallel, resumable HTTP Range requests.
 
 Uses curl for transfers (so HTTPS_PROXY, redirects and retries behave the same

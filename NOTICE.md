@@ -3,6 +3,18 @@
 This repository is a build recipe/packaging workspace around existing open-source
 projects. Each component remains under its own license.
 
+## Repository license
+
+Unless otherwise noted, the original build scripts (`build.sh`, `scripts/*.py`),
+the GitHub Actions workflow (`.github/workflows/*`), and the documentation in
+this repository are licensed under the **Apache License, Version 2.0** — see
+[`LICENSE`](LICENSE).
+
+Third-party components listed below keep their own licenses; the Apache-2.0
+license does not replace or override them. In particular, the vendored
+KernelSU-Next driver and manager APK are GPL-3.0, the kernel source is
+GPL-2.0, and the original ROM boot image remains subject to its source/terms.
+
 | Component | Where | License / source |
 | --- | --- | --- |
 | Xiaomi Mi Max 2 kernel source (`android_kernel_xiaomi_oxygen`) | Downloaded at build time by `build.sh` from `halibw/android_kernel_xiaomi_oxygen` commit `9fa2452f3b50d643994545f7234b5bf8ab04f78d` | GPL-2.0 (upstream kernel license). The kernel source tree is **not** redistributed in this repository. |

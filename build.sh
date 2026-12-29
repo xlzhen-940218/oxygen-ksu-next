@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # One-click build: Xiaomi Mi Max 2 (oxygen) LineageOS 24 kernel + KernelSU-Next.
 # Tested on Ubuntu 24.04 (WSL2, x86_64) with AOSP clang r596125.
 set -euo pipefail

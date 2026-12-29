@@ -1,5 +1,7 @@
 # oxygen-ksu-next
 
+[![Build and Release](https://github.com/xlzhen-940218/oxygen-ksu-next/actions/workflows/build-release.yml/badge.svg)](https://github.com/xlzhen-940218/oxygen-ksu-next/actions/workflows/build-release.yml)
+
 **Xiaomi Mi Max 2 (oxygen) — LineageOS 24.0（Android 17，内核 5.4.302-qgki）内置 KernelSU-Next 一键构建仓库**
 
 在 Linux x86_64 或 WSL2（x86_64）里执行 `bash build.sh`，脚本会自动准备依赖、下载固定版本的源码和工具链、把 KernelSU-Next v3.4.2 legacy（UAPI 7）以内核内置 + manual hook 的方式编译进去，最终输出可直接 `fastboot flash boot` 的镜像。
@@ -152,6 +154,24 @@ fastboot reboot
 
 建议保留这个原始镜像的副本。以后重新刷入同一或更新版 ROM / OTA 也会覆盖 `boot` 分区，届时需要重新刷本项目的 boot 镜像。
 
+## 自动构建与发布（GitHub Actions）
+
+仓库包含 [`.github/workflows/build-release.yml`](.github/workflows/build-release.yml)：
+
+- 每次向 `main` 分支 push（以及手动 `workflow_dispatch`）都会在 `ubuntu-24.04` runner 上
+  执行 `JOBS=4 bash build.sh`；
+- 成功后创建一个新的 GitHub Release，tag 形如 `oxygen-build-<run_number>-<short_sha>`；
+- Release 附件包含：
+  - `boot_ksunext_v3.4.2_oxygen.img`
+  - `KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk`
+  - `SHA256SUMS.txt`
+- 同时上传 30 天有效的 Actions artifact；
+- 如果同一个 workflow run 被重跑且 tag 已存在，会覆盖上传 Release 附件。
+
+Workflow 会清理 runner 上未使用的 SDK 以腾出磁盘，并缓存 `.cache/clang-r596125.tar.gz`
+与 `.cache/kernel-*.tar.gz`（`build.sh` 仍会校验大小和 SHA-256）。构建脚本本身也在 workflow 中
+被实际执行，因此任何 push 都能产出可下载的 boot 镜像。
+
 ## 注意事项
 
 - **适用范围**：仅针对 Xiaomi Mi Max 2 (`oxygen`) 的 LineageOS `24.0-20261223-UNOFFICIAL-oxygen`（内核 `5.4.302-qgki`，Android 17）。其他 ROM/内核版本的 ramdisk、配置、boot header 可能不同，不能直接套用。
@@ -202,6 +222,9 @@ dist/boot_ksunext_v3.4.2_oxygen.img # 最终 boot 镜像
 
 ## 许可与致谢
 
+- 本仓库原创的构建脚本（`build.sh`、`scripts/*.py`）、GitHub Actions 工作流和文档采用
+  **Apache License, Version 2.0**，见 [LICENSE](LICENSE)。
+- 第三方组件保持各自许可证，Apache-2.0 不覆盖它们；详见 [NOTICE.md](NOTICE.md)。
 - 内核源码：[`halibw/android_kernel_xiaomi_oxygen`](https://github.com/halibw/android_kernel_xiaomi_oxygen)（GPL-2.0，构建时从 GitHub 下载，不在本仓库内重分发源码树）。
 - [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next)（GPL-3.0）：`third_party/kernelsu-next` 内核驱动及 `manager/` 下的 dev 管理器 APK 均来自其官方仓库/CI，见各目录 README 与 LICENSE。
 - AOSP clang r596125 预编译工具链来自 [Android Open Source Project](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/) 的镜像归档。

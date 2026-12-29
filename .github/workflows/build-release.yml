@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    name: Build oxygen boot image and publish release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The build needs ~12 GiB of free disk space (kernel tree, AOSP clang,
+      # Kbuild output).  Remove preinstalled SDKs/toolchains we do not use.
+      - name: Free up disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift
+          sudo apt-get clean
+          df -h /
+
+      # Cache only the pinned download archives (not the extracted 3.5 GiB
+      # clang tree). build.sh still verifies size + SHA-256 before using them.
+      - name: Cache pinned toolchain downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/clang-r596125.tar.gz
+            .cache/kernel-*.tar.gz
+          key: oxygen-ksu-toolchain-${{ hashFiles('build.sh') }}-v1
+
+      - name: Build boot image (one-click script)
+        run: JOBS=4 bash build.sh
+
+      - name: Prepare release assets and metadata
+        id: assets
+        run: |
+          set -euo pipefail
+          MANAGER_APK="KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk"
+          BOOT_IMG="boot_ksunext_v3.4.2_oxygen.img"
+
+          cp "manager/${MANAGER_APK}" "dist/${MANAGER_APK}"
+          (
+            cd dist
+            sha256sum "${BOOT_IMG}" "${MANAGER_APK}" > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="oxygen-build-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          TITLE="Oxygen KernelSU-Next build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-ksunext-${{ github.run_number }}
+          path: |
+            dist/boot_ksunext_v3.4.2_oxygen.img
+            dist/KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.assets.outputs.tag }}
+          TITLE: ${{ steps.assets.outputs.title }}
+        run: |
+          set -euo pipefail
+          MANAGER_APK="KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk"
+          BOOT_IMG="boot_ksunext_v3.4.2_oxygen.img"
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          Automatic build for commit [\`${GITHUB_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}).
+
+          ## Assets
+          - \`boot_ksunext_v3.4.2_oxygen.img\` — Linux 5.4.302-qgki + KernelSU-Next v3.4.2 legacy (UAPI 7, built-in, manual hooks).
+          - \`KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk\` — matching dev manager (UAPI 7).
+          - \`SHA256SUMS.txt\` — SHA-256 checksums.
+
+          ## Flash
+          \`\`\`bash
+          adb reboot bootloader
+          fastboot flash boot ${BOOT_IMG}
+          fastboot reboot
+          \`\`\`
+
+          The boot image replaces only the kernel section of the original ROM boot image; the original ramdisk and header are preserved. Roll back with \`base/boot_original_20261223.img\` from the repository.
+
+          See [README.md](https://github.com/${GITHUB_REPOSITORY}#readme) and [docs/VERIFICATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/VERIFICATION.md).
+          EOF
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating assets"
+            gh release upload "$TAG" \
+              "dist/${BOOT_IMG}" \
+              "dist/${MANAGER_APK}" \
+              dist/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "dist/${BOOT_IMG}" \
+              "dist/${MANAGER_APK}" \
+              dist/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --target "$GITHUB_SHA"
+          fi

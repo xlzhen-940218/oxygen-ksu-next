@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Replace the kernel payload in the oxygen boot image (header v1).
 
 The original boot image is reused as the template: ramdisk, cmdline, load
